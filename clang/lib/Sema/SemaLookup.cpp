@@ -1259,7 +1259,7 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
   DeclarationName Name = R.getLookupName();
   Sema::LookupNameKind NameKind = R.getLookupKind();
-
+  llvm::errs() << Name << " " << NameKind << "\n";
   // If this is the name of an implicitly-declared special member function,
   // go through the scope stack to implicitly declare
   if (isImplicitlyDeclaredMemberFunctionName(Name)) {
@@ -1302,9 +1302,11 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   FindLocalExternScope FindLocals(R);
 
   for (; S && !isNamespaceOrTranslationUnitScope(S); S = S->getParent()) {
+    llvm::errs() << "first\n";
     bool SearchNamespaceScope = true;
     // Check whether the IdResolver has anything in this scope.
     for (; I != IEnd && S->isDeclScope(*I); ++I) {
+      llvm::errs() << "in first\n";
       if (NamedDecl *ND = R.getAcceptableDecl(*I)) {
         if (NameKind == LookupRedeclarationWithLinkage &&
             !(*I)->isTemplateParameter()) {
@@ -1456,10 +1458,13 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   // that aren't strictly lexical, and therefore we walk through the
   // context as well as walking through the scopes.
   for (; S; S = S->getParent()) {
+    llvm::errs() << "second\n";
     // Check whether the IdResolver has anything in this scope.
     bool Found = false;
     for (; I != IEnd && S->isDeclScope(*I); ++I) {
+      llvm::errs() << "in second\n";
       if (NamedDecl *ND = R.getAcceptableDecl(*I)) {
+        llvm::errs() << "found in second\n";
         // We found something.  Look for anything else in our scope
         // with this same name and in an acceptable identifier
         // namespace, so that we can construct an overload set if we
@@ -2270,6 +2275,7 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
       }
   } else {
     // Perform C++ unqualified name lookup.
+    llvm::errs() << "Perform C++ unqualified name lookup.\n";
     if (CppLookupName(R, S))
       return true;
   }

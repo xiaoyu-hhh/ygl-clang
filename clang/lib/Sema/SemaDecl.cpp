@@ -527,6 +527,8 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
 
   case LookupResult::Found:
     IIDecl = Result.getFoundDecl();
+    if (TypeDecl *TD = dyn_cast<CXXRecordDecl>(IIDecl))
+      llvm::errs() << "this is CXXRecordDecl\n";
     FoundUsingShadow = dyn_cast<UsingShadowDecl>(*Result.begin());
     break;
   }
@@ -535,6 +537,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
 
   QualType T;
   if (TypeDecl *TD = dyn_cast<TypeDecl>(IIDecl)) {
+    llvm::errs() << "this is TypeDecl\n";
     // C++ [class.qual]p2: A lookup that would find the injected-class-name
     // instead names the constructors of the class, except when naming a class.
     // This is ill-formed when we're not actually forming a ctor or dtor name.
