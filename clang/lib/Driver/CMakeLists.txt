@@ -97,5 +97,10 @@ add_clang_library(clangDriver
 
   LINK_LIBS
   clangBasic
+
+  # STClang begin
+  clangSTClangGlobal
+  # STCLang end
+
   ${system_libs}
   )

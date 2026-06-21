@@ -30,3 +30,8 @@ if(CLANG_INCLUDE_TESTS)
 endif()
 add_subdirectory(Interpreter)
 add_subdirectory(Support)
+
+
+# STClang begin
+add_subdirectory(STClang)
+# STClang end

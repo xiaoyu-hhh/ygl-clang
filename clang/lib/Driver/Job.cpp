@@ -32,6 +32,11 @@
 #include <system_error>
 #include <utility>
 
+// STClang begin
+#include "stclang/Global/Global.h"
+#include "illvm/Support/Time.h"
+// STClang end
+
 using namespace clang;
 using namespace driver;
 
@@ -423,12 +428,30 @@ int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   const void *PrettyState = llvm::SavePrettyStackState();
   const Driver &D = getCreator().getToolChain().getDriver();
 
+  // STClang begin
+  auto &global = stclang::Global::getInstance();
+  global.init(getSource().getKind(), getInputInfos(),
+                             getOutputFilenames(), Argv);
+
+  long long startTsMs = 0;
+  long long endTsMs = 0;
+  startTsMs = illvm::Time::currentTsMs();
+  // STClang end
+
   int R = 0;
   // Enter ExecuteCC1Tool() instead of starting up a new process
   if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
     llvm::RestorePrettyStackState(PrettyState);
     return CRC.RetCode;
   }
+
+  // STClang begin
+  endTsMs = illvm::Time::currentTsMs();
+  global.NormalTimeMs = endTsMs - startTsMs;
+  if (global.runMode == stclang::RunMode::Test)
+    global.DumpLogs();
+  // STClang end
+
   return R;
 }
 

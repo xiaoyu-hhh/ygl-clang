@@ -79,4 +79,9 @@ add_clang_library(clangSema
   clangEdit
   clangLex
   clangSupport
+
+  # STClang begin
+  clangSTClangGlobal
+  # STCLang end
+
   )
