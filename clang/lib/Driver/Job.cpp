@@ -448,8 +448,10 @@ int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   // STClang begin
   endTsMs = illvm::Time::currentTsMs();
   global.NormalTimeMs = endTsMs - startTsMs;
-  if (global.runMode == stclang::RunMode::Test)
+  if (global.runMode == stclang::RunMode::Test) {
+    // global.saveLookupResults();
     global.DumpLogs();
+  }
   // STClang end
 
   return R;

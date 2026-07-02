@@ -54,7 +54,8 @@
 
 // STClang begin
 #include "stclang/Global/Global.h"
-#include "illvm/Support/Time.h"
+#include "stclang/ASTSupport/ASTGlobal.h"
+#include "clang/Serialization/ASTReader.h"
 // STClang end
 
 using namespace clang;
@@ -908,6 +909,12 @@ static void InsertOCLBuiltinDeclarationsFromTable(Sema &S, LookupResult &LR,
 /// Lookup a builtin function, when name lookup would otherwise
 /// fail.
 bool Sema::LookupBuiltin(LookupResult &R) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   Sema::LookupNameKind NameKind = R.getLookupKind();
 
   // If we didn't find a use of this identifier, and if the identifier
@@ -980,6 +987,12 @@ static void LookupPredefedObjCSuperType(Sema &Sema, Scope *S) {
 }
 
 void Sema::LookupNecessaryTypesForBuiltin(Scope *S, unsigned ID) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   if (ID == Builtin::BIobjc_msgSendSuper)
     LookupPredefedObjCSuperType(*this, S);
 }
@@ -1260,6 +1273,12 @@ struct FindLocalExternScope {
 } // end anonymous namespace
 
 bool Sema::CppLookupName(LookupResult &R, Scope *S) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(getLangOpts().CPlusPlus && "Can perform only C++ lookup");
 
   DeclarationName Name = R.getLookupName();
@@ -1465,6 +1484,13 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
     bool Found = false;
     for (; I != IEnd && S->isDeclScope(*I); ++I) {
       if (NamedDecl *ND = R.getAcceptableDecl(*I)) {
+
+        // STClang begin
+        // unsigned ID = ND->getID();
+        // auto &astGlobal = stclang::ASTGlobal::getInstance();
+        // global.LookupResults.push_back(std::to_string(ID) + ": " + astGlobal.dumpDecl(ND));
+        // STClang end
+
         // We found something.  Look for anything else in our scope
         // with this same name and in an acceptable identifier
         // namespace, so that we can construct an overload set if we
@@ -2183,13 +2209,10 @@ bool LookupResult::isAvailableForLookup(Sema &SemaRef, NamedDecl *ND) {
 /// @returns \c true if lookup succeeded and false otherwise.
 bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
                       bool ForceNoCPlusPlus) {
-  // STClang begin
-  auto &global = stclang::Global::getInstance();
-  global.LookupTimes += 1;
 
-  long long startTsUs = 0;
-  long long endTsUs = 0;
-  startTsUs = illvm::Time::currentTsUs();
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
   // STClang end
 
   DeclarationName Name = R.getLookupName();
@@ -2279,56 +2302,27 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
 
           R.resolveKind();
         }
-        // STClang begin
-        endTsUs = illvm::Time::currentTsUs();
-        global.LookUpTimeUs += endTsUs - startTsUs;
-        global.CLookupTimes += 1;
-        // STClang end
+
         return true;
       }
   } else {
     // Perform C++ unqualified name lookup.
-    if (CppLookupName(R, S)) {
-      // STClang begin
-      endTsUs = illvm::Time::currentTsUs();
-      global.LookUpTimeUs += endTsUs - startTsUs;
-      global.CppLookupTimes += 1;
-      // STClang end
+    if (CppLookupName(R, S))
       return true;
-    }
   }
-  // STClang begin
-  global.OtherLookupTimes += 1;
-  // STClang end
 
   // If we didn't find a use of this identifier, and if the identifier
   // corresponds to a compiler builtin, create the decl object for the builtin
   // now, injecting it into translation unit scope, and return it.
-  if (AllowBuiltinCreation && LookupBuiltin(R)) {
-    // STClang begin
-    endTsUs = illvm::Time::currentTsUs();
-    global.LookUpTimeUs += endTsUs - startTsUs;
-    // STClang end
+  if (AllowBuiltinCreation && LookupBuiltin(R))
     return true;
-  }
+
 
   // If we didn't find a use of this identifier, the ExternalSource
   // may be able to handle the situation.
   // Note: some lookup failures are expected!
   // See e.g. R.isForRedeclaration().
-
-  // STClang begin
-  bool tmp = false;
-  if (ExternalSource) {
-    tmp = ExternalSource->LookupUnqualified(R, S);
-
-    endTsUs = illvm::Time::currentTsUs();
-    global.LookUpTimeUs += endTsUs - startTsUs;
-  }
-  return ExternalSource && tmp;
-  // STClang end
-
-  // return (ExternalSource && ExternalSource->LookupUnqualified(R, S));
+  return (ExternalSource && ExternalSource->LookupUnqualified(R, S));
 }
 
 /// Perform qualified name lookup in the namespaces nominated by
@@ -2461,6 +2455,12 @@ static bool LookupQualifiedNameInUsingDirectives(Sema &S, LookupResult &R,
 /// \returns true if lookup succeeded, false if it failed.
 bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
                                bool InUnqualifiedLookup) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(LookupCtx && "Sema::LookupQualifiedName requires a lookup context");
 
   if (!R.getLookupName())
@@ -2729,6 +2729,12 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
 /// \returns true if lookup succeeded, false if it failed.
 bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
                                CXXScopeSpec &SS) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   auto *NNS = SS.getScopeRep();
   if (NNS && NNS->getKind() == NestedNameSpecifier::Super)
     return LookupInSuper(R, NNS->getAsRecordDecl());
@@ -2758,6 +2764,12 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
 /// @returns True if any decls were found (but possibly ambiguous)
 bool Sema::LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                             bool AllowBuiltinCreation, bool EnteringContext) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   if (SS && SS->isInvalid()) {
     // When the scope specifier is invalid, don't even look for
     // anything.
@@ -2801,6 +2813,12 @@ bool Sema::LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
 ///
 /// @returns True if any decls were found (but possibly ambiguous)
 bool Sema::LookupInSuper(LookupResult &R, CXXRecordDecl *Class) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   // The access-control rules we use here are essentially the rules for
   // doing a lookup in Class that just magically skipped the direct
   // members of Class itself.  That is, the naming class is Class, and the
@@ -3334,6 +3352,12 @@ NamedDecl *Sema::LookupSingleName(Scope *S, DeclarationName Name,
                                   SourceLocation Loc,
                                   LookupNameKind NameKind,
                                   RedeclarationKind Redecl) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   LookupResult R(*this, Name, Loc, NameKind, Redecl);
   LookupName(R, S);
   return R.getAsSingle<NamedDecl>();
@@ -3343,6 +3367,12 @@ NamedDecl *Sema::LookupSingleName(Scope *S, DeclarationName Name,
 ObjCProtocolDecl *Sema::LookupProtocol(IdentifierInfo *II,
                                        SourceLocation IdLoc,
                                        RedeclarationKind Redecl) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   Decl *D = LookupSingleName(TUScope, II, IdLoc,
                              LookupObjCProtocolName, Redecl);
   return cast_or_null<ObjCProtocolDecl>(D);
@@ -3350,6 +3380,12 @@ ObjCProtocolDecl *Sema::LookupProtocol(IdentifierInfo *II,
 
 void Sema::LookupOverloadedOperatorName(OverloadedOperatorKind Op, Scope *S,
                                         UnresolvedSetImpl &Functions) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   // C++ [over.match.oper]p3:
   //     -- The set of non-member candidates is the result of the
   //        unqualified lookup of operator@ in the context of the
@@ -3371,6 +3407,12 @@ Sema::SpecialMemberOverloadResult Sema::LookupSpecialMember(CXXRecordDecl *RD,
                                                            bool RValueThis,
                                                            bool ConstThis,
                                                            bool VolatileThis) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(CanDeclareSpecialMemberFunction(RD) &&
          "doing special member lookup into record that isn't fully complete");
   RD = RD->getDefinition();
@@ -3585,6 +3627,12 @@ Sema::SpecialMemberOverloadResult Sema::LookupSpecialMember(CXXRecordDecl *RD,
 
 /// Look up the default constructor for the given class.
 CXXConstructorDecl *Sema::LookupDefaultConstructor(CXXRecordDecl *Class) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   SpecialMemberOverloadResult Result =
     LookupSpecialMember(Class, CXXDefaultConstructor, false, false, false,
                         false, false);
@@ -3595,6 +3643,12 @@ CXXConstructorDecl *Sema::LookupDefaultConstructor(CXXRecordDecl *Class) {
 /// Look up the copying constructor for the given class.
 CXXConstructorDecl *Sema::LookupCopyingConstructor(CXXRecordDecl *Class,
                                                    unsigned Quals) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(!(Quals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
          "non-const, non-volatile qualifiers for copy ctor arg");
   SpecialMemberOverloadResult Result =
@@ -3607,6 +3661,12 @@ CXXConstructorDecl *Sema::LookupCopyingConstructor(CXXRecordDecl *Class,
 /// Look up the moving constructor for the given class.
 CXXConstructorDecl *Sema::LookupMovingConstructor(CXXRecordDecl *Class,
                                                   unsigned Quals) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   SpecialMemberOverloadResult Result =
     LookupSpecialMember(Class, CXXMoveConstructor, Quals & Qualifiers::Const,
                         Quals & Qualifiers::Volatile, false, false, false);
@@ -3616,6 +3676,12 @@ CXXConstructorDecl *Sema::LookupMovingConstructor(CXXRecordDecl *Class,
 
 /// Look up the constructors for the given class.
 DeclContext::lookup_result Sema::LookupConstructors(CXXRecordDecl *Class) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   // If the implicit constructors have not yet been declared, do so now.
   if (CanDeclareSpecialMemberFunction(Class)) {
     runWithSufficientStackSpace(Class->getLocation(), [&] {
@@ -3637,6 +3703,12 @@ DeclContext::lookup_result Sema::LookupConstructors(CXXRecordDecl *Class) {
 CXXMethodDecl *Sema::LookupCopyingAssignment(CXXRecordDecl *Class,
                                              unsigned Quals, bool RValueThis,
                                              unsigned ThisQuals) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(!(Quals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
          "non-const, non-volatile qualifiers for copy assignment arg");
   assert(!(ThisQuals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
@@ -3655,6 +3727,12 @@ CXXMethodDecl *Sema::LookupMovingAssignment(CXXRecordDecl *Class,
                                             unsigned Quals,
                                             bool RValueThis,
                                             unsigned ThisQuals) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   assert(!(ThisQuals & ~(Qualifiers::Const | Qualifiers::Volatile)) &&
          "non-const, non-volatile qualifiers for copy assignment this");
   SpecialMemberOverloadResult Result =
@@ -3673,6 +3751,12 @@ CXXMethodDecl *Sema::LookupMovingAssignment(CXXRecordDecl *Class,
 ///
 /// \returns The destructor for this class.
 CXXDestructorDecl *Sema::LookupDestructor(CXXRecordDecl *Class) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   return cast_or_null<CXXDestructorDecl>(
       LookupSpecialMember(Class, CXXDestructor, false, false, false, false,
                           false)
@@ -3690,6 +3774,12 @@ Sema::LookupLiteralOperator(Scope *S, LookupResult &R,
                             ArrayRef<QualType> ArgTys, bool AllowRaw,
                             bool AllowTemplate, bool AllowStringTemplatePack,
                             bool DiagnoseMissing, StringLiteral *StringLit) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   LookupName(R, S);
   assert(R.getResultKind() != LookupResult::Ambiguous &&
          "literal operator lookup can't be ambiguous");
@@ -3870,6 +3960,12 @@ void ADLResult::insert(NamedDecl *New) {
 
 void Sema::ArgumentDependentLookup(DeclarationName Name, SourceLocation Loc,
                                    ArrayRef<Expr *> Args, ADLResult &Result) {
+
+  // STClang begin
+  // auto &global = stclang::Global::getInstance();
+  // stclang::LookupTimer Timer(global);
+  // STClang end
+
   // Find all of the associated namespaces and classes based on the
   // arguments we have.
   AssociatedNamespaceSet AssociatedNamespaces;

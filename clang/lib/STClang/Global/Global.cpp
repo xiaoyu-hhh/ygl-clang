@@ -44,12 +44,8 @@ void Global::init(const clang::driver::Action::ActionClass &kind,
 
 
   NormalTimeMs = 0;
-  LookUpTimeUs = 0;
+  LookupTimeUs = 0;
   LookupTimes = 0;
-  CLookupTimes = 0;
-  CppLookupTimes = 0;
-  OtherLookupTimes = 0;
-
 
   currentPath = illvm::FileSystem::getCurrentPath();
   inputFile = inputPath = inputInfos[0].getFilename();
@@ -65,18 +61,75 @@ void Global::init(const clang::driver::Action::ActionClass &kind,
 
 }
 
+void Global::saveLookupResults() {
+  if (workPath.empty())
+    return;
+
+  if (auto err = illvm::FileSystem::mkdir(workPath,true)) {
+    llvm::errs() << workPath << "\n";
+    llvm::consumeError(std::move(err));
+    return;
+  }
+
+  std::ostringstream oss;
+  for (const auto &elem : LookupResults) {
+    oss << elem << "\n";
+  }
+
+  std::string path = illvm::FileSystem::linkPath(workPath,"LoopUpResults.txt");
+  std::ofstream ofs(path);
+  if (!ofs.is_open()) {
+    llvm::errs() << "cant open " << path << "\n";
+    return;
+  }
+  std::string content = oss.str();
+  ofs << content;
+  ofs.close();
+}
+
+static long long mergeAndCalculateTime(
+    std::vector<TimeInterval> Intervals) {
+
+  if (Intervals.empty())
+    return 0;
+
+  std::sort(Intervals.begin(), Intervals.end());
+
+  long long TotalTimeUs = 0;
+
+  long long CurStart = Intervals[0].startTsUs;
+  long long CurEnd = Intervals[0].endTsUs;
+
+  for (size_t I = 1; I < Intervals.size(); ++I) {
+    const auto &Interval = Intervals[I];
+
+    // 有重叠
+    if (Interval.startTsUs <= CurEnd) {
+      CurEnd = std::max(CurEnd, Interval.endTsUs);
+    } else {
+      // 当前区间结束
+      TotalTimeUs += CurEnd - CurStart;
+
+      CurStart = Interval.startTsUs;
+      CurEnd = Interval.endTsUs;
+    }
+  }
+
+  // 最后一个区间
+  TotalTimeUs += CurEnd - CurStart;
+
+  return TotalTimeUs;
+}
+
 void Global::DumpLogs() {
 
   std::string result = "/root/graduation_design/ibenchmark/" + project + "/CompileLogs";
 
   llvm::json::Object root;
-  root["LookUpTimeUs"] = LookUpTimeUs;
+  root["LookupTimeUs"] = mergeAndCalculateTime(LookupTimeIntervals);
   root["NormalTimeMs"] = NormalTimeMs;
 
   root["LookupTimes"] = LookupTimes;
-  root["CLookupTimes"] = CLookupTimes;
-  root["CppLookupTimes"] = CppLookupTimes;
-  root["OtherLookupTimes"] = OtherLookupTimes;
 
   root["inputFilePath"] = inputPath;
   root["OutputFilePath"] = outputPath;

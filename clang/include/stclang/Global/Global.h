@@ -8,6 +8,7 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/AST/Decl.h"
 #include "stclang/ASTSupport/ASTGlobal.h"
+#include "illvm/Support/Time.h"
 
 namespace stclang {
 
@@ -22,14 +23,27 @@ enum class STClang {
   OFF
 };
 
+struct TimeInterval {
+  long long startTsUs;
+  long long endTsUs;
+
+  TimeInterval(long long S, long long E)
+      : startTsUs(S), endTsUs(E) {}
+
+  bool operator<(const TimeInterval &other) const {
+    return startTsUs < other.startTsUs;
+  }
+};
+
 class Global {
 public:
   long long NormalTimeMs = 0;
-  long long LookUpTimeUs = 0;
+  long long LookupTimeUs = 0;
   long long LookupTimes = 0;
-  long long CLookupTimes = 0;
-  long long CppLookupTimes = 0;
-  long long OtherLookupTimes = 0;
+
+  std::vector<TimeInterval> LookupTimeIntervals;
+
+  std::vector<std::string> LookupResults;
 
   RunMode runMode = RunMode::Origin;
 
@@ -63,9 +77,28 @@ public:
 
   bool loadUsedFuncs();
 
+  void saveLookupResults();
+
   void DumpLogs();
 
 };
+
+class LookupTimer {
+public:
+  LookupTimer(Global &_global)
+      : global(_global),
+        Start(illvm::Time::currentTsUs()) {}
+
+  ~LookupTimer() {
+    const long long End = illvm::Time::currentTsUs();
+    global.LookupTimeIntervals.emplace_back(Start,End);
+  }
+
+private:
+  Global &global;
+  long long Start;
+};
+
 
 } // namespace stclang
 
