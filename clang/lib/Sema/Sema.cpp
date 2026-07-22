@@ -14,6 +14,7 @@
 #include "UsedDeclVisitor.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTDiagnostic.h"
+#include "stclang/Global/Global.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
@@ -1438,6 +1439,13 @@ void Sema::ActOnEndOfTranslationUnit() {
 
   if (!PP.isIncrementalProcessingEnabled())
     TUScope = nullptr;
+
+  // STClang: Save lookup results while ASTContext is still alive
+  // auto &global = stclang::Global::getInstance();
+  // if (global.Mode == stclang::STClang::Master) {
+  //   global.saveLookupCache();
+  //   global.saveLookupResults();
+  // }
 }
 
 

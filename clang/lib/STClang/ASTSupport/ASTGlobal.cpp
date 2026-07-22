@@ -1,10 +1,10 @@
 #include "stclang/ASTSupport/ASTGlobal.h"
 
-#include <iomanip>
-#include <sstream>
-
 #include "clang/Lex/Lexer.h"
 #include "illvm/Support/Interval.h"
+
+#include <iomanip>
+#include <sstream>
 
 namespace stclang {
 

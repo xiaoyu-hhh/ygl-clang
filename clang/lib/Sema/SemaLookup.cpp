@@ -1275,7 +1275,8 @@ struct FindLocalExternScope {
 bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
   // STClang begin
-  // auto &global = stclang::Global::getInstance();
+  auto &global = stclang::Global::getInstance();
+  // auto &astglobal = stclang::ASTGlobal::getInstance();
   // stclang::LookupTimer Timer(global);
   // STClang end
 
@@ -1326,6 +1327,12 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   FindLocalExternScope FindLocals(R);
 
   for (; S && !isNamespaceOrTranslationUnitScope(S); S = S->getParent()) {
+
+    // STClang begin
+    // static long long local_loop = 0;
+    // ++local_loop;
+    // STClang end
+
     bool SearchNamespaceScope = true;
     // Check whether the IdResolver has anything in this scope.
     for (; I != IEnd && S->isDeclScope(*I); ++I) {
@@ -1354,12 +1361,24 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
         R.addDecl(ND);
       }
     }
+    // STClang begin
+    // if (global.Mode == stclang::STClang::Client && global.valid_CppLookupName_local.find(local_loop) == global.valid_CppLookupName_local.end()) {
+    //   // next loop
+    //   continue;;
+    // }
+    // STClang end
+
     if (!SearchNamespaceScope) {
       R.resolveKind();
       if (S->isClassScope())
         if (CXXRecordDecl *Record =
                 dyn_cast_or_null<CXXRecordDecl>(S->getEntity()))
           R.setNamingClass(Record);
+
+      // STClang begin
+      // if (global.Mode == stclang::STClang::Master)
+      //   global.valid_CppLookupName_local.insert(local_loop);
+      // STClang end
       return true;
     }
 
@@ -1369,6 +1388,12 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
       //   specified is an unqualified name, a prior declaration is
       //   looked up without considering scopes that are outside the
       //   innermost enclosing non-class scope.
+
+      // STClang begin
+      // if (global.Mode == stclang::STClang::Master)
+      //   global.valid_CppLookupName_local.insert(local_loop);
+      // STClang end
+
       return false;
     }
 
@@ -1397,6 +1422,12 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
                   if (NamedDecl *ND = R.getAcceptableDecl(Ivar)) {
                     R.addDecl(ND);
                     R.resolveKind();
+
+                    // STClang begin
+                    // if (global.Mode == stclang::STClang::Master)
+                    //   global.valid_CppLookupName_local.insert(local_loop);
+                    // STClang end
+
                     return true;
                   }
                 }
@@ -1434,6 +1465,12 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
           if (CppNamespaceLookup(*this, R, Context, Ctx, UDirs)) {
             R.resolveKind();
+
+            // STClang begin
+            // if (global.Mode == stclang::STClang::Master)
+            //   global.valid_CppLookupName_local.insert(local_loop);
+            // STClang end
+
             return true;
           }
 
@@ -1446,8 +1483,13 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
         // example, inside a class without any base classes, we never need to
         // perform qualified lookup because all of the members are on top of the
         // identifier chain.
-        if (LookupQualifiedName(R, Ctx, /*InUnqualifiedLookup=*/true))
+        if (LookupQualifiedName(R, Ctx, /*InUnqualifiedLookup=*/true)) {
+          // STClang begin
+          // if (global.Mode == stclang::STClang::Master)
+          //   global.valid_CppLookupName_local.insert(local_loop);
+          // STClang end
           return true;
+        }
       }
     }
   }
@@ -1480,6 +1522,12 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   // that aren't strictly lexical, and therefore we walk through the
   // context as well as walking through the scopes.
   for (; S; S = S->getParent()) {
+
+    // STClang begin
+    // static long long global_loop = 0;
+    // ++global_loop;
+    // STClang end
+
     // Check whether the IdResolver has anything in this scope.
     bool Found = false;
     for (; I != IEnd && S->isDeclScope(*I); ++I) {
@@ -1487,6 +1535,8 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
         // STClang begin
         // unsigned ID = ND->getID();
+        // ND = llvm::dyn_cast<clang::NamedDecl>(global.getDeclByID(ID));
+        // llvm::errs() << astglobal.dumpDecl(ND) << "\n";
         // auto &astGlobal = stclang::ASTGlobal::getInstance();
         // global.LookupResults.push_back(std::to_string(ID) + ": " + astGlobal.dumpDecl(ND));
         // STClang end
@@ -1499,9 +1549,19 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
         R.addDecl(ND);
       }
     }
+    // STClang begin
+    // if (global.Mode == stclang::STClang::Client && global.valid_CppLookupName_global.find(global_loop) == global.valid_CppLookupName_global.end()) {
+    //   // next loop
+    //   continue;;
+    // }
+    // STClang end
 
     if (Found && S->isTemplateParamScope()) {
       R.resolveKind();
+      // STClang begin
+      // if (global.Mode == stclang::STClang::Master)
+      //   global.valid_CppLookupName_global.insert(global_loop);
+      // STClang end
       return true;
     }
 
@@ -1529,6 +1589,10 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 
         if (Found) {
           R.resolveKind();
+          // STClang begin
+          // if (global.Mode == stclang::STClang::Master)
+          //   global.valid_CppLookupName_global.insert(global_loop);
+          // STClang end
           return true;
         }
 
@@ -2211,8 +2275,19 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
                       bool ForceNoCPlusPlus) {
 
   // STClang begin
-  // auto &global = stclang::Global::getInstance();
-  // stclang::LookupTimer Timer(global);
+  auto &global = stclang::Global::getInstance();
+  // std::string key;
+  // static int round = 0;
+  // ++round;
+  // if (global.Mode != stclang::STClang::Origin)
+  //   // key = stclang::Global::buildLookupKey(R);
+  //     key = std::to_string(round);
+  // if (global.Mode == stclang::STClang::Client) {
+  //   if (!key.empty() && global.replayLookup(key, R)) {
+  //     return true;
+  //   }
+  // }
+  // stclang::LookupRecorder Recorder(R, global, key);
   // STClang end
 
   DeclarationName Name = R.getLookupName();
@@ -2241,7 +2316,18 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
 
     for (IdentifierResolver::iterator I = IdResolver.begin(Name),
                                    IEnd = IdResolver.end();
-         I != IEnd; ++I)
+         I != IEnd; ++I) {
+
+      // STClang begin
+      // static long long loop = 0;
+      // ++loop;
+      // STClang end
+
+      // if (global.Mode == stclang::STClang::Client && global.valid_LookupName_for.find(loop) == global.valid_LookupName_for.end()) {
+      //   // next loop
+      //   continue;;
+      // }
+
       if (NamedDecl *D = R.getAcceptableDecl(*I)) {
         if (NameKind == LookupRedeclarationWithLinkage) {
           // Determine whether this (or a previous) declaration is
@@ -2303,12 +2389,43 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
           R.resolveKind();
         }
 
+        // STClang begin
+        // if (global.Mode == stclang::STClang::Master)
+        //   global.valid_LookupName_for.insert(loop);
+        // STClang end
+
         return true;
       }
+    }
   } else {
+
     // Perform C++ unqualified name lookup.
-    if (CppLookupName(R, S))
+    // if (CppLookupName(R, S)) {
+    //   return true;
+    // }
+
+    // STClang begin
+    static long long x = 0;
+    ++x;
+    if (global.Mode == stclang::STClang::Client && global.invalid_CppLookupName.find(x) != global.invalid_CppLookupName.end()) {
+      // static long long temp = 0;
+      // llvm::errs() << ++temp << "\n";
+      // nothing
+    }
+    // Perform C++ unqualified name lookup.
+    else if (CppLookupName(R, S)) {
+      if (global.Mode == stclang::STClang::Master) {
+        global.valid_CppLookupName_times += 1;
+      }
       return true;
+    }
+
+    if (global.Mode == stclang::STClang::Master) {
+      global.invalid_CppLookupName.insert(x);
+      global.invalid_CppLookupName_times += 1;
+    }
+    // llvm::errs() << "can skip : " << x << "\n";
+    // STClang end
   }
 
   // If we didn't find a use of this identifier, and if the identifier

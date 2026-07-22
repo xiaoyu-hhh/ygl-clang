@@ -433,24 +433,80 @@ int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   global.init(getSource().getKind(), getInputInfos(),
                              getOutputFilenames(), Argv);
 
-  long long startTsMs = 0;
-  long long endTsMs = 0;
-  startTsMs = illvm::Time::currentTsMs();
-  // STClang end
-
+  long long startTsMs = 0, endTsMs = 0;
   int R = 0;
-  // Enter ExecuteCC1Tool() instead of starting up a new process
-  if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
-    llvm::RestorePrettyStackState(PrettyState);
-    return CRC.RetCode;
-  }
 
-  // STClang begin
-  endTsMs = illvm::Time::currentTsMs();
-  global.NormalTimeMs = endTsMs - startTsMs;
   if (global.runMode == stclang::RunMode::Test) {
-    // global.saveLookupResults();
+    // --- Master: record ---
+    global.Mode = stclang::STClang::Master;
+    startTsMs = illvm::Time::currentTsMs();
+    if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
+      llvm::RestorePrettyStackState(PrettyState);
+      return CRC.RetCode;
+    }
+    global.saveLookupCache();
+    endTsMs = illvm::Time::currentTsMs();
+    global.MasterTimeMs = endTsMs - startTsMs;
+
+    // --- Normal: baseline ---
+    global.Mode = stclang::STClang::Origin;
+    // global.idToDeclMap.clear();    // dangling pointers from Master run
+    startTsMs = illvm::Time::currentTsMs();
+    if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
+      llvm::RestorePrettyStackState(PrettyState);
+      return CRC.RetCode;
+    }
+    endTsMs = illvm::Time::currentTsMs();
+    global.NormalTimeMs = endTsMs - startTsMs;
+
+
+    // --- Client: replay ---
+    global.Mode = stclang::STClang::Client;
+    // global.idToDeclMap.clear();    // dangling pointers from Normal run
+    startTsMs = illvm::Time::currentTsMs();
+    global.loadLookupCache();
+    if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
+      llvm::RestorePrettyStackState(PrettyState);
+      return CRC.RetCode;
+    }
+    endTsMs = illvm::Time::currentTsMs();
+    global.ClientTimeMs = endTsMs - startTsMs;
+
+
+
     global.DumpLogs();
+
+  } else if (global.runMode == stclang::RunMode::Client) {
+
+    startTsMs = illvm::Time::currentTsMs();
+
+    if (global.Mode == stclang::STClang::Client)
+      global.loadLookupCache();
+    if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
+      llvm::RestorePrettyStackState(PrettyState);
+      return CRC.RetCode;
+    }
+    if (global.Mode == stclang::STClang::Master)
+      global.saveLookupCache();
+
+    endTsMs = illvm::Time::currentTsMs();
+
+    if (global.Mode == stclang::STClang::Client) {
+      global.ClientTimeMs = endTsMs - startTsMs;
+    } else if (global.Mode == stclang::STClang::Master) {
+      global.MasterTimeMs = endTsMs - startTsMs;
+    } else if (global.Mode == stclang::STClang::Origin) {
+      global.NormalTimeMs = endTsMs - startTsMs;
+    }
+
+    global.DumpLogs();
+
+  } else {
+    // Origin
+    if (!CRC.RunSafely([&]() { R = D.CC1Main(Argv); })) {
+      llvm::RestorePrettyStackState(PrettyState);
+      return CRC.RetCode;
+    }
   }
   // STClang end
 
