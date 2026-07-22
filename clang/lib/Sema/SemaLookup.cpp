@@ -52,11 +52,6 @@
 
 #include "OpenCLBuiltins.inc"
 
-// STClang begin
-#include "stclang/Global/Global.h"
-#include "illvm/Support/Time.h"
-// STClang end
-
 using namespace clang;
 using namespace sema;
 
@@ -2183,14 +2178,6 @@ bool LookupResult::isAvailableForLookup(Sema &SemaRef, NamedDecl *ND) {
 /// @returns \c true if lookup succeeded and false otherwise.
 bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
                       bool ForceNoCPlusPlus) {
-  // STClang begin
-  auto &global = stclang::Global::getInstance();
-  global.LookupTimes += 1;
-
-  long long startTsUs = 0;
-  long long endTsUs = 0;
-  startTsUs = illvm::Time::currentTsUs();
-  // STClang end
 
   DeclarationName Name = R.getLookupName();
   if (!Name) return false;
@@ -2279,56 +2266,27 @@ bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
 
           R.resolveKind();
         }
-        // STClang begin
-        endTsUs = illvm::Time::currentTsUs();
-        global.LookUpTimeUs += endTsUs - startTsUs;
-        global.CLookupTimes += 1;
-        // STClang end
+
         return true;
       }
   } else {
     // Perform C++ unqualified name lookup.
     if (CppLookupName(R, S)) {
-      // STClang begin
-      endTsUs = illvm::Time::currentTsUs();
-      global.LookUpTimeUs += endTsUs - startTsUs;
-      global.CppLookupTimes += 1;
-      // STClang end
       return true;
     }
   }
-  // STClang begin
-  global.OtherLookupTimes += 1;
-  // STClang end
 
   // If we didn't find a use of this identifier, and if the identifier
   // corresponds to a compiler builtin, create the decl object for the builtin
   // now, injecting it into translation unit scope, and return it.
-  if (AllowBuiltinCreation && LookupBuiltin(R)) {
-    // STClang begin
-    endTsUs = illvm::Time::currentTsUs();
-    global.LookUpTimeUs += endTsUs - startTsUs;
-    // STClang end
+  if (AllowBuiltinCreation && LookupBuiltin(R))
     return true;
-  }
 
   // If we didn't find a use of this identifier, the ExternalSource
   // may be able to handle the situation.
   // Note: some lookup failures are expected!
   // See e.g. R.isForRedeclaration().
-
-  // STClang begin
-  bool tmp = false;
-  if (ExternalSource) {
-    tmp = ExternalSource->LookupUnqualified(R, S);
-
-    endTsUs = illvm::Time::currentTsUs();
-    global.LookUpTimeUs += endTsUs - startTsUs;
-  }
-  return ExternalSource && tmp;
-  // STClang end
-
-  // return (ExternalSource && ExternalSource->LookupUnqualified(R, S));
+  return (ExternalSource && ExternalSource->LookupUnqualified(R, S));
 }
 
 /// Perform qualified name lookup in the namespaces nominated by

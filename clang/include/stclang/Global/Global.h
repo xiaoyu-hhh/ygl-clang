@@ -25,11 +25,6 @@ enum class STClang {
 class Global {
 public:
   long long NormalTimeMs = 0;
-  long long LookUpTimeUs = 0;
-  long long LookupTimes = 0;
-  long long CLookupTimes = 0;
-  long long CppLookupTimes = 0;
-  long long OtherLookupTimes = 0;
 
   RunMode runMode = RunMode::Origin;
 

@@ -80,8 +80,4 @@ add_clang_library(clangSema
   clangLex
   clangSupport
 
-  # STClang begin
-  clangSTClangGlobal
-  # STCLang end
-
   )

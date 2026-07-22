@@ -44,11 +44,6 @@ void Global::init(const clang::driver::Action::ActionClass &kind,
 
 
   NormalTimeMs = 0;
-  LookUpTimeUs = 0;
-  LookupTimes = 0;
-  CLookupTimes = 0;
-  CppLookupTimes = 0;
-  OtherLookupTimes = 0;
 
 
   currentPath = illvm::FileSystem::getCurrentPath();
@@ -70,13 +65,8 @@ void Global::DumpLogs() {
   std::string result = "/root/graduation_design/ibenchmark/" + project + "/CompileLogs";
 
   llvm::json::Object root;
-  root["LookUpTimeUs"] = LookUpTimeUs;
   root["NormalTimeMs"] = NormalTimeMs;
 
-  root["LookupTimes"] = LookupTimes;
-  root["CLookupTimes"] = CLookupTimes;
-  root["CppLookupTimes"] = CppLookupTimes;
-  root["OtherLookupTimes"] = OtherLookupTimes;
 
   root["inputFilePath"] = inputPath;
   root["OutputFilePath"] = outputPath;
