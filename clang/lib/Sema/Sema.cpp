@@ -45,6 +45,10 @@
 #include "clang/Sema/TemplateDeduction.h"
 #include "clang/Sema/TemplateInstCallback.h"
 #include "clang/Sema/TypoCorrection.h"
+// STClang begin
+#include "stclang/SideEffect/SideEffectAnalysis.h"
+#include "stclang/Global/Global.h"
+// STClang end
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -1435,6 +1439,19 @@ void Sema::ActOnEndOfTranslationUnit() {
   // at worst a rejects-valid bug.
   assert(ParsingInitForAutoVars.empty() &&
          "Didn't unmark var as having its initializer parsed");
+
+  // STClang begin: side-effect analysis
+  // Check env vars directly (bypasses Global::init which only fires on AssembleJob)
+  if (TUKind != TU_Prefix && !PP.isCodeCompletionEnabled()) {
+    const char *RunModeStr = std::getenv("RunMode");
+    const char *STClangStr = std::getenv("STClang");
+    std::string RunMode = RunModeStr ? RunModeStr : "";
+    std::string STClangVal = STClangStr ? STClangStr : "";
+    if (RunMode == "Test" && STClangVal == "ON") {
+      stclang::SideEffectAnalyzer::analyzeTranslationUnit(Context);
+    }
+  }
+  // STClang end
 
   if (!PP.isIncrementalProcessingEnabled())
     TUScope = nullptr;

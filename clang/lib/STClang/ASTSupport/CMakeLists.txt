@@ -4,7 +4,7 @@ set(LLVM_LINK_COMPONENTS
   ILLVMSupport
   )
 
-add_clang_library(clangFSClangASTSupport
+add_clang_library(clangSTClangASTSupport
   ASTGlobal.cpp
 
   DEPENDS

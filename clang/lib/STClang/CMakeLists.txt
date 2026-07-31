@@ -1,2 +1,3 @@
 add_subdirectory(ASTSupport)
 add_subdirectory(Global)
+add_subdirectory(SideEffect)

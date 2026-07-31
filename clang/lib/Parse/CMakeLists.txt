@@ -30,6 +30,10 @@ add_clang_library(clangParse
   clangLex
   clangSema
 
+  # STClang begin
+  clangSTClangASTSupport
+  # STClang end
+
   DEPENDS
   omp_gen
   )
