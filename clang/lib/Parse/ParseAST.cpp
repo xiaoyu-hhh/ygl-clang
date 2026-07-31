@@ -26,6 +26,10 @@
 #include <cstdio>
 #include <memory>
 
+// STClang begin
+#include "stclang/ASTSupport/ASTGlobal.h"
+// STClang end
+
 using namespace clang;
 
 namespace {
@@ -112,6 +116,12 @@ void clang::ParseAST(Preprocessor &PP, ASTConsumer *Consumer,
 }
 
 void clang::ParseAST(Sema &S, bool PrintStats, bool SkipFunctionBodies) {
+
+  // STClang begin
+  auto &astGlobal = stclang::ASTGlobal::getInstance();
+  astGlobal.init(&S);
+  // STClang end
+
   // Collect global stats on Decls/Stmts (until we have a module streamer).
   if (PrintStats) {
     Decl::EnableStatistics();

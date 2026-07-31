@@ -134,13 +134,5 @@ std::string ASTGlobal::dumpDecl(const clang::Decl *decl) const {
   return oss.str();
 }
 
-// void ASTGlobal::addDisableWarningDecl(const clang::Decl *decl) {
-//   disableWarningDecls.insert(decl->getCanonicalDecl());
-// }
-//
-// bool ASTGlobal::isDisableWarningDecl(const clang::Decl *decl) const {
-//   return disableWarningDecls.find(decl->getCanonicalDecl()) !=
-//          disableWarningDecls.end();
-// }
 
 } // namespace stclang
