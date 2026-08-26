@@ -49,10 +49,22 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Format/Format.h"
 #include "clang/Frontend/CompilerInvocation.h"
+// MYClang begin
+#include "clang/Sema/Sema.h"
+#include "clang/Serialization/ASTWriter.h"
+#include "clang/Serialization/InMemoryModuleCache.h"
+// MYClang end
 #include "clang/Tooling/CompilationDatabase.h"
 #include "llvm/ADT/ArrayRef.h"
+// MYClang begin
+#include "llvm/Bitstream/BitstreamWriter.h"
+#include "llvm/Support/FileSystem.h"
+// MYClang end
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
+// MYClang begin
+#include "llvm/Support/raw_ostream.h"
+// MYClang end
 #include <optional>
 
 namespace clang {
@@ -72,6 +84,20 @@ llvm::cl::opt<std::string> CheckFileLines{
         "testing to lines 3 to 7 (inclusive) or --check-lines=5 to restrict "
         "to one line. Default is testing entire file."),
     llvm::cl::init("")};
+// MYClang begin
+llvm::cl::opt<std::string> CheckASTOutput{
+    "check-ast-output",
+    llvm::cl::desc("Serialize the clangd ParsedAST to this file"),
+    llvm::cl::init("")};
+llvm::cl::opt<bool> CheckNoPreamble{
+    "check-no-preamble",
+    llvm::cl::desc("Build the clangd ParsedAST without a preamble"),
+    llvm::cl::init(false)};
+llvm::cl::opt<bool> CheckPreambleOnDisk{
+    "check-preamble-on-disk",
+    llvm::cl::desc("Store the clangd preamble PCH on disk"),
+    llvm::cl::init(false)};
+// MYClang end
 llvm::cl::opt<bool> CheckLocations{
     "check-locations",
     llvm::cl::desc(
@@ -205,21 +231,27 @@ public:
 
   // Build preamble and AST, and index them.
   bool buildAST() {
-    log("Building preamble...");
-    Preamble = buildPreamble(File, *Invocation, Inputs, /*StoreInMemory=*/true,
-                             [&](ASTContext &Ctx, Preprocessor &PP,
-                                 const CanonicalIncludes &Includes) {
-                               if (!Opts.BuildDynamicSymbolIndex)
-                                 return;
-                               log("Indexing headers...");
-                               Index.updatePreamble(File, /*Version=*/"null",
-                                                    Ctx, PP, Includes);
-                             });
-    if (!Preamble) {
-      elog("Failed to build preamble");
-      return false;
+    // MYClang begin
+    if (!CheckNoPreamble) {
+      log("Building {0} preamble...", CheckPreambleOnDisk ? "disk" : "memory");
+      Preamble = buildPreamble(
+          File, *Invocation, Inputs, /*StoreInMemory=*/!CheckPreambleOnDisk,
+          [&](ASTContext &Ctx, Preprocessor &PP,
+              const CanonicalIncludes &Includes) {
+            if (!Opts.BuildDynamicSymbolIndex)
+              return;
+            log("Indexing headers...");
+            Index.updatePreamble(File, /*Version=*/"null", Ctx, PP, Includes);
+          });
+      if (!Preamble) {
+        elog("Failed to build preamble");
+        return false;
+      }
+      ErrCount += showErrors(Preamble->Diags);
+    } else {
+      log("Skipping preamble for AST serialization experiment...");
     }
-    ErrCount += showErrors(Preamble->Diags);
+    // MYClang end
 
     log("Building AST...");
     AST = ParsedAST::build(File, Inputs, std::move(Invocation),
@@ -228,8 +260,39 @@ public:
       elog("Failed to build AST");
       return false;
     }
-    ErrCount += showErrors(llvm::ArrayRef(*AST->getDiagnostics())
-                               .drop_front(Preamble->Diags.size()));
+    // MYClang begin
+    ErrCount +=
+        showErrors(llvm::ArrayRef(*AST->getDiagnostics())
+                       .drop_front(Preamble ? Preamble->Diags.size() : 0));
+    // MYClang end
+
+    // MYClang begin
+    if (!CheckASTOutput.empty()) {
+      log("Serializing clangd AST to {0}...", CheckASTOutput);
+      llvm::SmallString<128> Buffer;
+      llvm::BitstreamWriter Stream(Buffer);
+      InMemoryModuleCache ModuleCache;
+      ASTWriter Writer(Stream, Buffer, ModuleCache, {});
+      const bool HasErrors =
+          AST->getSema().getDiagnostics().hasUncompilableErrorOccurred();
+      Writer.WriteAST(AST->getSema(), std::string(), nullptr, "", HasErrors);
+
+      std::error_code EC;
+      llvm::raw_fd_ostream Out(CheckASTOutput, EC, llvm::sys::fs::OF_None);
+      if (EC) {
+        elog("Failed to open AST output {0}: {1}", CheckASTOutput,
+             EC.message());
+        return false;
+      }
+      Out.write(Buffer.data(), Buffer.size());
+      Out.close();
+      if (Out.has_error()) {
+        elog("Failed to write AST output {0}", CheckASTOutput);
+        return false;
+      }
+      log("Serialized {0} bytes (has errors: {1})", Buffer.size(), HasErrors);
+    }
+    // MYClang end
 
     if (Opts.BuildDynamicSymbolIndex) {
       log("Indexing AST...");

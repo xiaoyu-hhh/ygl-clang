@@ -35,6 +35,8 @@
 // STClang begin
 #include "stclang/Global/Global.h"
 #include "illvm/Support/Time.h"
+#include "llvm/ADT/STLExtras.h"
+#include <cstdlib>
 // STClang end
 
 using namespace clang;
@@ -400,6 +402,236 @@ void CC1Command::Print(raw_ostream &OS, const char *Terminator, bool Quote,
   Command::Print(OS, Terminator, Quote, CrashInfo);
 }
 
+// STClang begin
+// AST-reuse interception.
+//
+// When the driver compiles a file listed in the AST_REUSE_FILES environment
+// variable (comma-separated, matched by full path or basename), the regular
+// in-process cc1 execution is skipped. Instead:
+//   1. clangd serializes the file's AST (compiler flags are taken from
+//      compile_commands.json, looked up via --compile-commands-dir), and
+//   2. the driver binary compiles the serialized .ast into the .o that the
+//      cc1 job was expected to produce, so downstream jobs (link) work
+//      unchanged.
+//
+// Optional environment variables:
+//   AST_REUSE_CLANGD       path to the clangd binary (default: the clangd
+//                          next to the driver executable)
+//   AST_REUSE_COMPILE_DIR  directory holding compile_commands.json
+//                          (default: current working directory)
+//   AST_REUSE_AST_OUTPUT   where clangd writes the serialized AST
+//                          (default: <compile-dir>/<input>.ast)
+static bool astReuseListed(StringRef InputFile) {
+  const char *List = std::getenv("AST_REUSE_FILES");
+  if (!List || !*List)
+    return false;
+  StringRef InputBase = llvm::sys::path::filename(InputFile);
+  SmallVector<StringRef, 8> Entries;
+  StringRef(List).split(Entries, ',');
+  return llvm::any_of(Entries, [&](StringRef Entry) {
+    Entry = Entry.trim();
+    return !Entry.empty() && (Entry == InputFile || Entry == InputBase);
+  });
+}
+
+// Run one external command (Args[0] is the program). Returns its exit code.
+static int astReuseExecute(ArrayRef<std::string> Args,
+                           ArrayRef<std::optional<StringRef>> Redirects,
+                           std::string *ErrMsg, bool *ExecutionFailed) {
+  std::vector<const char *> CArgs;
+  CArgs.reserve(Args.size() + 1);
+  for (const std::string &Arg : Args)
+    CArgs.push_back(Arg.c_str());
+  CArgs.push_back(nullptr); // toStringRefArray expects a null terminator.
+  auto ArgsRef = llvm::toStringRefArray(CArgs.data());
+  return llvm::sys::ExecuteAndWait(Args.front(), ArgsRef, std::nullopt,
+                                   Redirects, /*SecondsToWait=*/0,
+                                   /*MemoryLimit=*/0, ErrMsg, ExecutionFailed);
+}
+
+// Serialize the AST of InputFile with clangd, then compile it into
+// OutputFile. Returns the exit code of the last command that ran.
+static int executeAstReuseJob(const char *DriverExe, StringRef InputFile,
+                              StringRef OutputFile,ArrayRef<const char *> OriginalCC1Args,
+                              ArrayRef<std::optional<StringRef>> Redirects,
+                              std::string *ErrMsg, bool *ExecutionFailed) {
+  const char *ClangdEnv = std::getenv("AST_REUSE_CLANGD");
+  std::string Clangd;
+  if (ClangdEnv && *ClangdEnv)
+    Clangd = ClangdEnv;
+  else {
+    StringRef Parent = llvm::sys::path::parent_path(DriverExe);
+    Clangd = Parent.empty() ? "clangd" : (Parent + "/clangd").str();
+  }
+
+  const char *CompileDirEnv = std::getenv("AST_REUSE_COMPILE_DIR");
+  SmallString<256> CompileDir;
+  if (CompileDirEnv && *CompileDirEnv)
+    CompileDir = CompileDirEnv;
+  else
+    llvm::sys::fs::current_path(CompileDir);
+
+  const char *AstOutputEnv = std::getenv("AST_REUSE_AST_OUTPUT");
+  SmallString<256> AstOutput;
+  if (AstOutputEnv && *AstOutputEnv)
+    AstOutput = AstOutputEnv;
+  else {
+    AstOutput = InputFile;
+    AstOutput += ".ast";
+  }
+
+  // Step 1: clangd builds the file's AST (with the flags from
+  // compile_commands.json) and serializes it.
+  std::vector<std::string> ClangdArgs = {
+      Clangd,
+      "--check=" + InputFile.str(),
+      "--compile-commands-dir=" + CompileDir.str().str(),
+      "--check-locations=0",
+      "--check-no-preamble",
+      "--check-ast-output=" + AstOutput.str().str(),
+  };
+  {
+    llvm::errs() << "STClang: ast-reuse [1/2] ";
+    for (StringRef Arg : llvm::drop_begin(ClangdArgs))
+      llvm::errs() << Arg << ' ';
+    llvm::errs() << '\n';
+    int R = astReuseExecute(ClangdArgs, Redirects, ErrMsg, ExecutionFailed);
+    if (R != 0) {
+      llvm::errs() << "STClang: clangd failed to serialize the AST of "
+                   << InputFile << '\n';
+      return R;
+    }
+  }
+
+  // // Step 2: compile the serialized AST into the expected .o file.
+  // std::vector<std::string> CompileArgs = {
+  //     DriverExe, "-c", AstOutput.str().str(), "-o", OutputFile.str()};
+  // {
+  //   llvm::errs() << "STClang: ast-reuse [2/2] ";
+  //   for (StringRef Arg : llvm::drop_begin(CompileArgs))
+  //     llvm::errs() << Arg << ' ';
+  //   llvm::errs() << '\n';
+  //   return astReuseExecute(CompileArgs, Redirects, ErrMsg, ExecutionFailed);
+  // }
+  // Step 2: replay the original cc1 code-generation command, but use the
+  // clangd-serialized AST instead of parsing the source file again.
+  std::vector<std::string> CompileArgs;
+  CompileArgs.reserve(OriginalCC1Args.size());
+
+  for (const char *Arg : OriginalCC1Args)
+    CompileArgs.emplace_back(Arg);
+
+  // Replace the original source input. Search backwards to avoid replacing
+  // the value of "-main-file-name" when a relative input path is used.
+  bool ReplacedInput = false;
+  for (size_t I = CompileArgs.size(); I-- > 1;) {
+    if (StringRef(CompileArgs[I]) == InputFile) {
+      CompileArgs[I] = AstOutput.str().str();
+      ReplacedInput = true;
+      break;
+    }
+  }
+
+  // Tell cc1 that the new input is a serialized AST and retain the expected
+  // output filename.
+  bool ReplacedLanguage = false;
+  bool ReplacedOutput = false;
+
+  for (size_t I = 1; I + 1 < CompileArgs.size(); ++I) {
+    if (CompileArgs[I] == "-x") {
+      CompileArgs[I + 1] = "ast";
+      ReplacedLanguage = true;
+      ++I;
+      continue;
+    }
+
+    if (CompileArgs[I] == "-o") {
+      CompileArgs[I + 1] = OutputFile.str();
+      ReplacedOutput = true;
+      ++I;
+    }
+  }
+
+  if (!ReplacedInput || !ReplacedLanguage || !ReplacedOutput) {
+    if (ErrMsg)
+      *ErrMsg = "failed to adapt original cc1 arguments for AST input";
+
+    llvm::errs() << "STClang: cannot adapt original cc1 arguments:"
+                 << " input=" << ReplacedInput
+                 << " language=" << ReplacedLanguage
+                 << " output=" << ReplacedOutput << '\n';
+    return 1;
+  }
+
+  llvm::errs() << "STClang: ast-reuse [2/2] ";
+  for (StringRef Arg : llvm::drop_begin(CompileArgs))
+    llvm::errs() << Arg << ' ';
+  llvm::errs() << '\n';
+
+  return astReuseExecute(CompileArgs, Redirects, ErrMsg, ExecutionFailed);
+}
+
+static int serializeAstReuseJob(
+      const char *DriverExe, StringRef InputFile,
+      std::string &AstOutputPath,
+      ArrayRef<std::optional<StringRef>> Redirects,
+      std::string *ErrMsg, bool *ExecutionFailed) {
+  const char *ClangdEnv = std::getenv("AST_REUSE_CLANGD");
+  std::string Clangd;
+
+  if (ClangdEnv && *ClangdEnv)
+    Clangd = ClangdEnv;
+  else {
+    StringRef Parent = llvm::sys::path::parent_path(DriverExe);
+    Clangd = Parent.empty() ? "clangd" : (Parent + "/clangd").str();
+  }
+
+  const char *CompileDirEnv = std::getenv("AST_REUSE_COMPILE_DIR");
+  SmallString<256> CompileDir;
+
+  if (CompileDirEnv && *CompileDirEnv)
+    CompileDir = CompileDirEnv;
+  else
+    llvm::sys::fs::current_path(CompileDir);
+
+  const char *AstOutputEnv = std::getenv("AST_REUSE_AST_OUTPUT");
+  SmallString<256> AstOutput;
+
+  if (AstOutputEnv && *AstOutputEnv)
+    AstOutput = AstOutputEnv;
+  else {
+    AstOutput = InputFile;
+    AstOutput += ".ast";
+  }
+
+  AstOutputPath = AstOutput.str().str();
+
+  std::vector<std::string> ClangdArgs = {
+    Clangd,
+    "--check=" + InputFile.str(),
+    "--compile-commands-dir=" + CompileDir.str().str(),
+    "--check-locations=0",
+    "--check-no-preamble",
+    "--check-ast-output=" + AstOutputPath,
+};
+
+  llvm::errs() << "STClang: ast-reuse [1/2] ";
+  for (StringRef Arg : llvm::drop_begin(ClangdArgs))
+    llvm::errs() << Arg << ' ';
+  llvm::errs() << '\n';
+
+  int R =
+      astReuseExecute(ClangdArgs, Redirects, ErrMsg, ExecutionFailed);
+
+  if (R != 0)
+    llvm::errs() << "STClang: clangd failed to serialize AST of "
+                 << InputFile << '\n';
+
+  return R;
+}
+
+// STClang end
+
 int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
                         std::string *ErrMsg, bool *ExecutionFailed) const {
   // FIXME: Currently, if there're more than one job, we disable
@@ -432,7 +664,108 @@ int CC1Command::Execute(ArrayRef<std::optional<StringRef>> Redirects,
   auto &global = stclang::Global::getInstance();
   global.init(getSource().getKind(), getInputInfos(),
                              getOutputFilenames(), Argv);
+  // Skip the normal in-process cc1 run for compile jobs whose input file is
+  // listed in AST_REUSE_FILES, and build the .o from a clangd-serialized
+  // AST instead.
+  // if (global.Mode == stclang::STClang::ON)
+  // {
+  //   const std::vector<InputInfo> &Inputs = getInputInfos();
+  //   const std::vector<std::string> &Outputs = getOutputFilenames();
+  //   bool IsCompileJob = Inputs.size() == 1 && Inputs[0].isFilename() &&
+  //                       Outputs.size() == 1 &&
+  //                       llvm::sys::path::extension(Outputs[0]) == ".o";
+  //   if (IsCompileJob && astReuseListed(Inputs[0].getFilename())) {
+  //     int AstReuseResult =
+  //         executeAstReuseJob(getExecutable(), Inputs[0].getFilename(),
+  //                            Outputs[0], Argv, Redirects, ErrMsg,
+  //                            ExecutionFailed);
+  //
+  //     if (AstReuseResult == 0) {
+  //       llvm::errs() << "STClang: AST reuse succeeded\n";
+  //       return 0;
+  //     }
+  //
+  //     llvm::errs() << "STClang: AST reuse failed with exit code "
+  //                  << AstReuseResult
+  //                  << "; falling back to normal compilation\n";
+  //
+  //     // 外部 clangd/clang 启动失败时可能设置这两个值。
+  //     // 回退到进程内 CC1 前必须清除。
+  //     if (ExecutionFailed)
+  //       *ExecutionFailed = false;
+  //
+  //     if (ErrMsg)
+  //       ErrMsg->clear();
+  //
+  //     // 不 return，也不要修改 Argv，继续向下执行正常 CC1。
+  //   }
+  // }
+  // Method 2: use origin CC1Main when ast is ready
+  std::string AstReuseInput;
+  if (global.Mode == stclang::STClang::ON) {
+    const std::vector<InputInfo> &Inputs = getInputInfos();
+    const std::vector<std::string> &Outputs = getOutputFilenames();
 
+    bool IsCompileJob =
+        Inputs.size() == 1 && Inputs[0].isFilename() &&
+        Outputs.size() == 1 &&
+        llvm::sys::path::extension(Outputs[0]) == ".o";
+
+    if (IsCompileJob && astReuseListed(Inputs[0].getFilename())) {
+      int SerializeResult = serializeAstReuseJob(
+            getExecutable(), Inputs[0].getFilename(), AstReuseInput,
+            Redirects, ErrMsg, ExecutionFailed);
+
+      if (SerializeResult == 0) {
+        size_t InputIndex = Argv.size();
+        size_t LanguageIndex = Argv.size();
+
+        // 只查找索引，暂时不要修改 Argv，避免部分修改后无法回退。
+        for (size_t I = Argv.size(); I-- > 1;) {
+          if (StringRef(Argv[I]) == Inputs[0].getFilename()) {
+            InputIndex = I;
+            break;
+          }
+        }
+
+        for (size_t I = 1; I + 1 < Argv.size(); ++I) {
+          if (StringRef(Argv[I]) == "-x") {
+            LanguageIndex = I + 1;
+            break;
+          }
+        }
+
+        if (InputIndex != Argv.size() &&
+            LanguageIndex != Argv.size()) {
+          // 只有全部参数均找到后才修改。
+          Argv[InputIndex] = AstReuseInput.c_str();
+          Argv[LanguageIndex] = "ast";
+
+          llvm::errs() << "STClang: ast-reuse [2/2] (in-process)";
+          for (StringRef Arg : llvm::drop_begin(Argv))
+            llvm::errs() << ' ' << Arg;
+          llvm::errs() << '\n';
+            } else {
+              llvm::errs()
+                  << "STClang: cannot adapt cc1 arguments; "
+                     "falling back to normal source compilation\n";
+            }
+      } else {
+        llvm::errs()
+            << "STClang: AST serialization failed; "
+               "falling back to normal source compilation\n";
+
+        // clangd 启动失败时可能设置这些值，回退前需要清除。
+        if (ExecutionFailed)
+          *ExecutionFailed = false;
+        if (ErrMsg)
+          ErrMsg->clear();
+      }
+    }
+  }
+  // STClang end
+
+  // STClang begin
   long long startTsMs = 0;
   long long endTsMs = 0;
   startTsMs = illvm::Time::currentTsMs();

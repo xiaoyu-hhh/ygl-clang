@@ -62,6 +62,8 @@ void Global::init(const clang::driver::Action::ActionClass &kind,
 
 void Global::DumpLogs() {
 
+  //
+
   std::string result = "/root/graduation_design/ibenchmark/" + project + "/CompileLogs";
 
   llvm::json::Object root;
